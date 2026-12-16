@@ -5,6 +5,7 @@
 #include "GroupData.h"
 #include "zdrv.h"
 #include "maths.h"
+#include "fullscrn.h"
 
 short partman::_field_size[] =
 {
@@ -77,6 +78,16 @@ DatFile* partman::load_records(LPCSTR lpFileName, bool fullTiltMode)
 				assertm(bmpHeader.Size + sizeof(dat8BitBmpHeader) == fieldSize, "partman: Wrong bitmap field size");
 				assertm(bmpHeader.Resolution <= 2, "partman: bitmap resolution out of bounds");
 
+				// The PS2 port currently renders only the selected resolution (0). Keeping
+				// all Full Tilt variants allocates both indexed and RGBA buffers for art
+				// that can never be displayed, exhausting the console's 32 MB EE RAM.
+				if (bmpHeader.Resolution != fullscrn::GetResolution())
+				{
+					fseek(fileHandle, bmpHeader.Size, SEEK_CUR);
+					delete entryData;
+					continue;
+				}
+
 				auto bmp = new gdrv_bitmap8(bmpHeader);
 				entryData->Buffer = reinterpret_cast<char*>(bmp);
 				fread(bmp->IndexedBmpPtr, 1, bmpHeader.Size, fileHandle);
@@ -95,6 +106,12 @@ DatFile* partman::load_records(LPCSTR lpFileName, bool fullTiltMode)
 				fread(&zMapHeader, 1, sizeof(dat16BitBmpHeader), fileHandle);
 
 				auto length = fieldSize - sizeof(dat16BitBmpHeader);
+				if (zMapResolution != fullscrn::GetResolution())
+				{
+					fseek(fileHandle, static_cast<long>(length), SEEK_CUR);
+					delete entryData;
+					continue;
+				}
 
 				auto zMap = new zmap_header_type(zMapHeader.Width, zMapHeader.Height, zMapHeader.Stride);
 				zMap->Resolution = zMapResolution;
@@ -105,7 +122,7 @@ DatFile* partman::load_records(LPCSTR lpFileName, bool fullTiltMode)
 				else
 				{
 					// 3DPB .dat has zeroed zMap headers, in groups 497 and 498, skip them.
-					fseek(fileHandle, static_cast<int>(length), SEEK_CUR);
+					fseek(fileHandle, static_cast<long>(length), SEEK_CUR);
 				}
 				entryData->Buffer = reinterpret_cast<char*>(zMap);
 			}
