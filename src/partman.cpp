@@ -75,7 +75,8 @@ DatFile* partman::load_records(LPCSTR lpFileName, bool fullTiltMode)
 				fread(&bmpHeader, 1, sizeof(dat8BitBmpHeader), fileHandle);
 
 				assertm(bmpHeader.Size + sizeof(dat8BitBmpHeader) == fieldSize, "partman: Wrong bitmap field size");
-				assertm(bmpHeader.Resolution <= 2, "partman: bitmap resolution out of bounds");
+				assertm(bmpHeader.Resolution <= 2 || bmpHeader.Resolution == 0xFF,
+				        "partman: bitmap resolution out of bounds");
 
 				auto bmp = new gdrv_bitmap8(bmpHeader);
 				entryData->Buffer = reinterpret_cast<char*>(bmp);
@@ -89,7 +90,8 @@ DatFile* partman::load_records(LPCSTR lpFileName, bool fullTiltMode)
 				{
 					zMapResolution = LRead<uint8_t>(fileHandle);
 					fieldSize--;
-					assertm(zMapResolution <= 2, "partman: zMap resolution out of bounds");
+					assertm(zMapResolution <= 2 || zMapResolution == 0xFF,
+					        "partman: zMap resolution out of bounds");
 				}
 
 				fread(&zMapHeader, 1, sizeof(dat16BitBmpHeader), fileHandle);

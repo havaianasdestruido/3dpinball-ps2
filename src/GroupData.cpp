@@ -92,12 +92,16 @@ void GroupData::FinalizeGroup()
 
 gdrv_bitmap8* GroupData::GetBitmap(int resolution) const
 {
-	return Bitmaps[resolution];
+	return resolution >= 0 && resolution < 3 && Bitmaps[resolution]
+		? Bitmaps[resolution]
+		: SharedBitmap;
 }
 
 zmap_header_type* GroupData::GetZMap(int resolution) const
 {
-	return ZMaps[resolution];
+	return resolution >= 0 && resolution < 3 && ZMaps[resolution]
+		? ZMaps[resolution]
+		: SharedZMap;
 }
 
 void GroupData::SplitSplicedBitmap(const gdrv_bitmap8& srcBmp, gdrv_bitmap8& bmp, zmap_header_type& zMap)
@@ -112,7 +116,10 @@ void GroupData::SplitSplicedBitmap(const gdrv_bitmap8& srcBmp, gdrv_bitmap8& bmp
 	zdrv::fill(&zMap, zMap.Width, zMap.Height, 0, 0, 0xFFFF);
 	zMap.Resolution = srcBmp.Resolution;
 
-	auto tableWidth = fullscrn::resolution_array[srcBmp.Resolution].TableWidth;
+	// A resolution value of 0xFF means the bitmap is shared by every
+	// resolution. Use the active table width when decoding that asset.
+	auto resolution = srcBmp.Resolution < 3 ? srcBmp.Resolution : fullscrn::GetResolution();
+	auto tableWidth = fullscrn::resolution_array[resolution].TableWidth;
 	auto src = reinterpret_cast<uint16_t*>(srcBmp.IndexedBmpPtr);
 	auto srcChar = reinterpret_cast<char**>(&src);
 	for (int dstInd = 0;;)
@@ -143,10 +150,32 @@ void GroupData::SplitSplicedBitmap(const gdrv_bitmap8& srcBmp, gdrv_bitmap8& bmp
 
 void GroupData::SetBitmap(gdrv_bitmap8* bmp)
 {
+	if (bmp->Resolution == 0xFF)
+	{
+		assertm(SharedBitmap == nullptr, "GroupData: shared bitmap override");
+		SharedBitmap = bmp;
+		if (SharedZMap)
+		{
+			assertm(bmp->Width == SharedZMap->Width && bmp->Height == SharedZMap->Height,
+			        "GroupData: mismatched shared bitmap/zMap dimensions");
+		}
+		for (auto zMap : ZMaps)
+		{
+			if (zMap)
+				assertm(bmp->Width == zMap->Width && bmp->Height == zMap->Height,
+				        "GroupData: mismatched shared bitmap/zMap dimensions");
+		}
+		return;
+	}
+
+	assertm(bmp->Resolution < 3, "GroupData: bitmap resolution out of bounds");
+	if (bmp->Resolution >= 3)
+		return;
+
 	assertm(Bitmaps[bmp->Resolution] == nullptr, "GroupData: bitmap override");
 	Bitmaps[bmp->Resolution] = bmp;
 
-	auto zMap = ZMaps[bmp->Resolution];
+	auto zMap = ZMaps[bmp->Resolution] ? ZMaps[bmp->Resolution] : SharedZMap;
 	if (zMap)
 	{
 		assertm(bmp->Width == zMap->Width && bmp->Height == zMap->Height,
@@ -159,10 +188,32 @@ void GroupData::SetZMap(zmap_header_type* zMap)
 	// Flip zMap to match with flipped non-indexed bitmaps
 	zdrv::FlipZMapHorizontally(*zMap);
 
+	if (zMap->Resolution == 0xFF)
+	{
+		assertm(SharedZMap == nullptr, "GroupData: shared zMap override");
+		SharedZMap = zMap;
+		if (SharedBitmap)
+		{
+			assertm(SharedBitmap->Width == zMap->Width && SharedBitmap->Height == zMap->Height,
+			        "GroupData: mismatched shared bitmap/zMap dimensions");
+		}
+		for (auto bmp : Bitmaps)
+		{
+			if (bmp)
+				assertm(bmp->Width == zMap->Width && bmp->Height == zMap->Height,
+				        "GroupData: mismatched bitmap/shared zMap dimensions");
+		}
+		return;
+	}
+
+	assertm(zMap->Resolution < 3, "GroupData: zMap resolution out of bounds");
+	if (zMap->Resolution >= 3)
+		return;
+
 	assertm(ZMaps[zMap->Resolution] == nullptr, "GroupData: zMap override");
 	ZMaps[zMap->Resolution] = zMap;
 
-	auto bmp = Bitmaps[zMap->Resolution];
+	auto bmp = Bitmaps[zMap->Resolution] ? Bitmaps[zMap->Resolution] : SharedBitmap;
 	if (bmp)
 	{
 		assertm(bmp->Width == zMap->Width && bmp->Height == zMap->Height,
