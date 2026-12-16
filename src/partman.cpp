@@ -77,6 +77,17 @@ DatFile* partman::load_records(LPCSTR lpFileName, bool fullTiltMode)
 				assertm(bmpHeader.Size + sizeof(dat8BitBmpHeader) == fieldSize, "partman: Wrong bitmap field size");
 				assertm(bmpHeader.Resolution <= 2, "partman: bitmap resolution out of bounds");
 
+				// The PS2 port is fixed to 640x480 (resolution 0). Full Tilt stores
+				// copies of many sprites at 800x600 and 1024x768 too. Expanding all
+				// of those into indexed and RGBA buffers can exhaust the PS2's 32 MB
+				// of RAM, so consume but don't retain the unused variants.
+				if (fullTiltMode && bmpHeader.Resolution != 0)
+				{
+					fseek(fileHandle, bmpHeader.Size, SEEK_CUR);
+					delete entryData;
+					continue;
+				}
+
 				auto bmp = new gdrv_bitmap8(bmpHeader);
 				entryData->Buffer = reinterpret_cast<char*>(bmp);
 				fread(bmp->IndexedBmpPtr, 1, bmpHeader.Size, fileHandle);
@@ -95,6 +106,13 @@ DatFile* partman::load_records(LPCSTR lpFileName, bool fullTiltMode)
 				fread(&zMapHeader, 1, sizeof(dat16BitBmpHeader), fileHandle);
 
 				auto length = fieldSize - sizeof(dat16BitBmpHeader);
+
+				if (fullTiltMode && zMapResolution != 0)
+				{
+					fseek(fileHandle, static_cast<long>(length), SEEK_CUR);
+					delete entryData;
+					continue;
+				}
 
 				auto zMap = new zmap_header_type(zMapHeader.Width, zMapHeader.Height, zMapHeader.Stride);
 				zMap->Resolution = zMapResolution;
