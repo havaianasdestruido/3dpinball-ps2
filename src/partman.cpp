@@ -75,6 +75,7 @@ DatFile* partman::load_records(LPCSTR lpFileName, bool fullTiltMode)
 				fread(&bmpHeader, 1, sizeof(dat8BitBmpHeader), fileHandle);
 
 				assertm(bmpHeader.Size + sizeof(dat8BitBmpHeader) == fieldSize, "partman: Wrong bitmap field size");
+
 				assertm(bmpHeader.Resolution <= 2, "partman: bitmap resolution out of bounds");
 
 				auto bmp = new gdrv_bitmap8(bmpHeader);
@@ -89,6 +90,12 @@ DatFile* partman::load_records(LPCSTR lpFileName, bool fullTiltMode)
 				{
 					zMapResolution = LRead<uint8_t>(fileHandle);
 					fieldSize--;
+
+					// Full Tilt demo zMaps can use -1 for a universal resolution.
+					// Match upstream and load those at resolution 0.
+					if (zMapResolution == 0xff)
+						zMapResolution = 0;
+
 					assertm(zMapResolution <= 2, "partman: zMap resolution out of bounds");
 				}
 
@@ -96,16 +103,18 @@ DatFile* partman::load_records(LPCSTR lpFileName, bool fullTiltMode)
 
 				auto length = fieldSize - sizeof(dat16BitBmpHeader);
 
-				auto zMap = new zmap_header_type(zMapHeader.Width, zMapHeader.Height, zMapHeader.Stride);
-				zMap->Resolution = zMapResolution;
+				zmap_header_type* zMap;
 				if (zMapHeader.Stride * zMapHeader.Height * 2u == length)
 				{
+					zMap = new zmap_header_type(zMapHeader.Width, zMapHeader.Height, zMapHeader.Stride);
+					zMap->Resolution = zMapResolution;
 					fread(zMap->ZPtr1, 1, length, fileHandle);
 				}
 				else
 				{
 					// 3DPB .dat has zeroed zMap headers, in groups 497 and 498, skip them.
 					fseek(fileHandle, static_cast<int>(length), SEEK_CUR);
+					zMap = new zmap_header_type(0, 0, 0);
 				}
 				entryData->Buffer = reinterpret_cast<char*>(zMap);
 			}
