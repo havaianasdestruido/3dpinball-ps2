@@ -6,6 +6,7 @@
 #include "gdrv.h"
 #include "pb.h"
 #include "pinball.h"
+#include "spliced_reader.h"
 #include "winmain.h"
 #include "zdrv.h"
 
@@ -112,33 +113,9 @@ void GroupData::SplitSplicedBitmap(const gdrv_bitmap8& srcBmp, gdrv_bitmap8& bmp
 	zdrv::fill(&zMap, zMap.Width, zMap.Height, 0, 0, 0xFFFF);
 	zMap.Resolution = srcBmp.Resolution;
 
-	auto tableWidth = fullscrn::resolution_array[srcBmp.Resolution].TableWidth;
-	auto src = reinterpret_cast<uint16_t*>(srcBmp.IndexedBmpPtr);
-	auto srcChar = reinterpret_cast<char**>(&src);
-	for (int dstInd = 0;;)
-	{
-		auto stride = static_cast<int16_t>(*src++);
-		if (stride < 0)
-			break;
-
-		// Stride is in terms of dst stride, hardcoded to match vScreen width in current resolution
-		if (stride > bmp.Width)
-		{
-			stride += bmp.Width - tableWidth;
-			assertm(stride >= 0, "Spliced bitmap: negative computed stride");
-		}
-
-		dstInd += stride;
-		for (auto count = *src++; count; count--)
-		{
-			auto depth = *src++;
-			bmp.IndexedBmpPtr[dstInd] = **srcChar;
-			zMap.ZPtr1[dstInd] = depth;
-
-			(*srcChar)++;
-			dstInd++;
-		}
-	}
+	const auto tableWidth = fullscrn::resolution_array[srcBmp.Resolution].TableWidth;
+	decode_spliced_bitmap(reinterpret_cast<const uint8_t*>(srcBmp.IndexedBmpPtr),
+	                      bmp.IndexedBmpPtr, zMap.ZPtr1, bmp.Width, tableWidth);
 }
 
 void GroupData::SetBitmap(gdrv_bitmap8* bmp)
